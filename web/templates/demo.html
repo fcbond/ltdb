@@ -126,6 +126,7 @@
   const _allExamples = {{ examples | tojson }};
   const _canGenerate = {{ can_generate | tojson }};
   const _analyzerInfo = {{ analyzer_info | tojson }};
+  const _typeHrefTemplate = {{ url_for('type', query='__TYPE__', grm='__GRM__') | tojson }};
   const _MAX_HISTORY = 20;
 
   // Click/focus-triggered help popovers for the (?) hints (plain `title`
@@ -434,16 +435,15 @@
           if (hasLabels) anyLabels = true;
           window.LTDBTree.renderTree(viz[0], parsed, {
             showLabels: showLabels && hasLabels,
-            // layout.html's data-type-href-template is a server-rendered
-            // url_for(...), so this stays correct when reverse-proxied
-            // under a mount prefix (e.g. "/ltdb") -- a hardcoded "/type/"
-            // string here would silently drop that prefix
-            typeHref: (typ) => {
-              const template = document.body.dataset.typeHrefTemplate;
-              return template
-                ? template.replace('__TYPE__', encodeURIComponent(typ))
-                : '/type/' + encodeURIComponent(typ) + '?grm=' + encodeURIComponent(grm);
-            },
+            // _typeHrefTemplate is a server-rendered url_for(...), so it
+            // carries the app's mount prefix (e.g. "/ltdb") when
+            // reverse-proxied. The grammar is filled in here rather than
+            // taken from layout.html's data-type-href-template, which is
+            // absent on a first visit (no grammar in the session yet) and
+            // goes stale when the grammar dropdown is changed
+            typeHref: (typ) => _typeHrefTemplate
+              .replace('__TYPE__', () => encodeURIComponent(typ))
+              .replace('__GRM__', () => encodeURIComponent(grm)),
           });
         } catch (e) {
           viz.html('<p class="text-muted small">Tree unavailable: ' + escHtml(e.message) + '</p>');

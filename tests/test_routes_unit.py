@@ -373,6 +373,25 @@ class TestTypeHrefTemplate:
         html = self._get(app, tmp_path, monkeypatch, script_name="/ltdb")
         assert 'data-type-href-template="/ltdb/type/__TYPE__?grm=test.db"' in html
 
+    def test_demo_template_needs_no_session_grammar(
+        self, app, tmp_path, monkeypatch
+    ):
+        # A first-time visitor to the demo has no grammar in the session, so
+        # layout.html renders no data-type-href-template; the demo used to
+        # fall back to a bare "/type/..." path, a 404 under the "/ltdb"
+        # mount. The demo now carries its own template with a grammar
+        # placeholder, filled in from whichever grammar parsed the sentence.
+        import web.routes as routes
+        (tmp_path / "db").mkdir(exist_ok=True)
+        monkeypatch.setattr(routes, "current_directory", str(tmp_path))
+        app.config["SECRET_KEY"] = "test"
+        with app.test_client() as c:
+            html = c.get(
+                "/demo", environ_overrides={"SCRIPT_NAME": "/ltdb"}
+            ).data.decode()
+        assert "<body>" in html
+        assert '"/ltdb/type/__TYPE__?grm=__GRM__"' in html
+
 
 # ---------------------------------------------------------------------------
 # Span highlighting on the type page: a lex-type's occurrence should carry
