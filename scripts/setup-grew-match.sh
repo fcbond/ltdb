@@ -70,7 +70,12 @@ fi
 # rebuilds it on every server start, so an existing binary is enough)
 if [ ! -x grew_match_quick/local_files/grew_match_dream/_build/default/src/main.exe ]; then
   echo "Building the grew_match_dream backend"
-  (cd grew_match_quick/local_files/grew_match_dream && dune build)
+  if ! (cd grew_match_quick/local_files/grew_match_dream && dune build); then
+    echo "Building grew_match_dream failed." >&2
+    echo "If the errors mention a different version of OCaml, the opam" >&2
+    echo "switch is stale: see 'Stale opam switch' in doc/grew-match.md" >&2
+    exit 1
+  fi
 fi
 
 if [ -n "$corpora" ]; then
