@@ -229,15 +229,24 @@ cost of one extra edge per word pair in the exported graph.
 ## 2. Install grew (once)
 
 Grew is an OCaml program, installed through [opam](https://opam.ocaml.org/).
-On a fresh machine install and initialise opam first:
+On a fresh machine install opam and the system libraries that the
+packages below need, then create a switch for this work:
 
 ```bash
 sudo apt install opam   # or see https://opam.ocaml.org/doc/Install.html
-opam init -a
-eval $(opam env)
+sudo apt install libcairo2-dev libev-dev libgmp-dev libssl-dev pkg-config
+opam init -a --bare
+opam switch create grammary 5.2.0
+eval $(opam env --switch=grammary --set-switch)
 ```
 
-then install grew (dune comes with it) and its grew-match dependencies:
+Give the switch its own compiler, as above. A plain `opam init -a`
+with a distribution opam makes a `default` switch on the *system*
+OCaml (`ocaml-system`), and the next OS upgrade that changes the
+system OCaml leaves every library in that switch unusable (see "Stale
+opam switch" below).
+
+Then install grew (dune comes with it) and its grew-match dependencies:
 
 ```bash
 opam remote add grew "https://opam.grew.fr"
@@ -245,9 +254,40 @@ opam update
 opam install dune dream dep2pictlib grew
 ```
 
-`run.sh` and `scripts/setup-grew-match.sh` find the opam switch via
-`opam` on PATH (or `~/.local/bin/opam`), so no further setup is needed;
+`run.sh` and `scripts/setup-grew-match.sh` find opam on PATH (or at
+`~/.local/bin/opam`) through `scripts/opam-env.sh`, so no further
+setup is needed. That script picks the switch as follows:
+
+- if a switch called `grammary` exists it is always used, whichever
+  switch is selected in your shell (set `LTDB_OPAM_SWITCH` to use
+  another name);
+- otherwise the currently selected switch is used, and only when
+  `dune` or `grew` is not already on PATH.
+
 "grew/dune not found" means this step has not been done yet.
+
+### Stale opam switch
+
+If building the backend fails with errors like
+
+```
+Error: File unavailable:
+/usr/lib/x86_64-linux-gnu/ocaml/5.4.0/camlp-streams/camlp_streams.cmxa
+Error: /home/you/.opam/default/lib/ppxlib/ppxlib.cmi
+       is not a compiled interface for this version of OCaml.
+It seems to be for an older version of OCaml.
+```
+
+then dune is compiling with one OCaml and reading libraries built by
+another. The usual cause is a switch on the system compiler
+(`opam switch list` shows `ocaml-system`) after an OS upgrade.
+Create the `grammary` switch as above, install the packages into it,
+and remove the half-built backend before trying again:
+
+```bash
+rm -rf grew_match_quick/local_files/grew_match_dream/_build
+./run.sh --grew-match
+```
 
 ## 3. Run a local grew-match
 
