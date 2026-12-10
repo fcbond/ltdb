@@ -55,7 +55,7 @@ GMD_COMMIT=69a2256045856b0d3af9c3213f7ab940d84dcad9
 # `git stash`, not discarded.
 pinned_checkout() {
   local dir=$1 url=$2 commit=$3 patch=${4:-}
-  local base previous patch_sum="" applied_sum=""
+  local base previous previous_ref stashed="" patch_sum="" applied_sum=""
   if [ ! -d "$dir/.git" ]; then
     git clone "$url" "$dir"
   fi
@@ -81,28 +81,43 @@ pinned_checkout() {
       return 0
     fi
   fi
+  # From here on the checkout is moved.  Fetch first, so that a network
+  # failure stops before anything is touched.
+  if ! git -C "$dir" cat-file -e "${commit}^{commit}" 2>/dev/null; then
+    git -C "$dir" fetch -q origin
+  fi
+  previous=$(git -C "$dir" rev-parse -q --verify HEAD)
+  previous_ref=$(git -C "$dir" symbolic-ref -q --short HEAD || true)
+  # keep a ref on the old HEAD: a commit made by hand on a detached HEAD
+  # would otherwise be reachable only through the reflog
+  git -C "$dir" update-ref "refs/ltdb-backup/${previous:0:12}" "$previous"
   if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
     echo "Stashing uncommitted changes in $dir (see: git -C $dir stash list)"
     git -C "$dir" \
         -c user.name="ltdb setup-grew-match.sh" -c user.email="ltdb@localhost" \
         stash push -q -m "ltdb setup-grew-match.sh: before pinning to ${commit:0:7}"
+    stashed=1
   fi
-  if ! git -C "$dir" cat-file -e "${commit}^{commit}" 2>/dev/null; then
-    git -C "$dir" fetch -q origin
-  fi
-  echo "Pinning $dir to ${commit:0:7}"
-  previous=$(git -C "$dir" rev-parse -q --verify HEAD)
-  git -C "$dir" checkout -q --detach "$commit"
-  if [ -n "$patch" ]; then
-    # a patch that does not apply must not leave the bare upstream tree
-    # behind (the frontend may be being served from this checkout): go
-    # back to where the checkout was
-    if ! git -C "$dir" apply "$patch"; then
-      echo "$patch does not apply to ${commit:0:7};" \
-           "leaving $dir at ${previous:0:7}" >&2
+  echo "Pinning $dir to ${commit:0:7}" \
+       "(previous HEAD kept as refs/ltdb-backup/${previous:0:12})"
+  # A failure below must not leave the bare upstream tree behind, or the
+  # local edits in the stash (the frontend may be being served from this
+  # checkout): put the checkout back exactly as it was.
+  if ! git -C "$dir" checkout -q --detach "$commit" \
+      || { [ -n "$patch" ] && ! git -C "$dir" apply "$patch"; }; then
+    echo "Could not move $dir to ${commit:0:7}${patch:+ with $patch};" \
+         "restoring ${previous_ref:-${previous:0:7}}" >&2
+    if [ -n "$previous_ref" ]; then
+      git -C "$dir" checkout -q --force "$previous_ref"
+    else
       git -C "$dir" checkout -q --force --detach "$previous"
-      return 1
     fi
+    if [ -n "$stashed" ]; then
+      git -C "$dir" stash pop -q
+    fi
+    return 1
+  fi
+  if [ -n "$patch" ]; then
     git -C "$dir" \
         -c user.name="ltdb setup-grew-match.sh" -c user.email="ltdb@localhost" \
         commit -qa -m "apply ltdb local patches (etc/$(basename "$patch"))" \

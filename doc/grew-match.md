@@ -496,7 +496,11 @@ An existing install is brought up to date the next time the script
 runs, when either a pin or a patch file has changed (the patch commit
 records the patch file's checksum): uncommitted changes in the
 checkout are stashed, the pinned commit is checked out, the patch is
-applied and the backend rebuilt.
+applied and the backend rebuilt. The old HEAD is kept under
+`refs/ltdb-backup/` in that checkout, so a commit made there by hand
+is not lost. If the move fails (the pin cannot be checked out, or the
+patch does not apply), the checkout is put back as it was, stashed
+edits included.
 
 The grew_match_quick wrapper has no patch file. A checkout that is at
 `GMQ_COMMIT` is left as it is, including local edits such as the
