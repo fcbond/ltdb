@@ -29,47 +29,103 @@ source scripts/opam-env.sh
 # is wrong and how to fix it)
 ltdb_check_opam_tools || exit 1
 
+# Upstream commits the stack is pinned to.  etc/grew_match.patch and
+# etc/grew_match_dream.patch are diffs against exactly these commits;
+# to move to a newer upstream, rebase the patches and update the pins
+# together (see "Updating the pinned commits" in doc/grew-match.md).
+GMQ_COMMIT=ee3e866e8883db35701e14256a5d1272d5f8de32
+GM_COMMIT=1f57c3526aadbce3ec3d8cdc80e9b3df41e2eb82
+GMD_COMMIT=69a2256045856b0d3af9c3213f7ab940d84dcad9
+
+# pinned_checkout DIR URL COMMIT [PATCH]
+#
+# Make DIR a checkout of URL at COMMIT, with PATCH applied and committed
+# on top.  The checkout is left on a detached HEAD on purpose:
+# grew_match_quick.py runs `git pull` in the frontend and backend
+# clones on every start, and on a branch that would merge new upstream
+# commits into our patched tree (or stop half-way on a conflict).  On a
+# detached HEAD the pull is refused and the pinned tree stays as it is.
+#
+# A checkout already at COMMIT (plus the patch commit) is left alone;
+# one at another commit, e.g. from an older version of this script, is
+# moved to the pin.  Uncommitted changes in it (grew_match_quick.py
+# rewrites the backend's config.json on every start) are put aside with
+# `git stash`, not discarded.
+pinned_checkout() {
+  local dir=$1 url=$2 commit=$3 patch=${4:-}
+  local base
+  if [ ! -d "$dir/.git" ]; then
+    git clone "$url" "$dir"
+  fi
+  if [ -n "$patch" ]; then
+    base=$(git -C "$dir" rev-parse -q --verify 'HEAD^' 2>/dev/null || true)
+  else
+    base=$(git -C "$dir" rev-parse -q --verify HEAD)
+  fi
+  if [ "$base" = "$commit" ] \
+      && ! git -C "$dir" symbolic-ref -q HEAD >/dev/null; then
+    return 0
+  fi
+  if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
+    echo "Stashing uncommitted changes in $dir (see: git -C $dir stash list)"
+    git -C "$dir" \
+        -c user.name="ltdb setup-grew-match.sh" -c user.email="ltdb@localhost" \
+        stash push -q -m "ltdb setup-grew-match.sh: before pinning to ${commit:0:7}"
+  fi
+  if ! git -C "$dir" cat-file -e "${commit}^{commit}" 2>/dev/null; then
+    git -C "$dir" fetch -q origin
+  fi
+  echo "Pinning $dir to ${commit:0:7}"
+  git -C "$dir" checkout -q --detach "$commit"
+  if [ -n "$patch" ]; then
+    git -C "$dir" apply "$patch"
+    git -C "$dir" \
+        -c user.name="ltdb setup-grew-match.sh" -c user.email="ltdb@localhost" \
+        commit -qam "apply ltdb local patches (etc/$(basename "$patch"))"
+  fi
+}
+
+# grew_match_quick itself is only pinned when first cloned: nothing
+# updates it afterwards, and an existing checkout may carry local edits
 if [ ! -f grew_match_quick/grew_match_quick.py ]; then
-  git clone https://github.com/grew-nlp/grew_match_quick
+  pinned_checkout grew_match_quick \
+      https://github.com/grew-nlp/grew_match_quick "$GMQ_COMMIT"
 fi
 # Clone the frontend ourselves: if only local_files/grew_match/instances
 # is pre-created (the workaround grew_match_quick needs), the script
 # mistakes the stub for a checkout and never fetches the frontend. We
 # apply small branding/UX patches on top (DELPH-IN Grammary links in
 # the corpus dropdown and navbar — see doc/grew-match.md).
-if [ ! -d grew_match_quick/local_files/grew_match/.git ]; then
-  git clone https://github.com/grew-nlp/grew_match.git \
-      grew_match_quick/local_files/grew_match
-  git -C grew_match_quick/local_files/grew_match \
-      apply "$PWD/etc/grew_match.patch"
-  git -C grew_match_quick/local_files/grew_match \
-      -c user.name="ltdb setup-grew-match.sh" -c user.email="ltdb@localhost" \
-      commit -qam "apply ltdb local patches (etc/grew_match.patch)"
-fi
+pinned_checkout grew_match_quick/local_files/grew_match \
+    https://github.com/grew-nlp/grew_match.git "$GM_COMMIT" \
+    "$PWD/etc/grew_match.patch"
 mkdir -p grew_match_quick/local_files/grew_match/instances
 # serve the LTDB query snippets from the frontend (run.sh points
 # config.json's snippets_url here after each start)
 ln -sfn ../../../etc/grew_snippets \
     grew_match_quick/local_files/grew_match/snippets
-# The backend needs fixes that are not upstream yet (result meta
-# encoding, url/code passthrough, LTDB_BASE_URL expansion — see
-# doc/grew-match.md), so clone it before grew_match_quick.py does
-# and apply them.
-if [ ! -d grew_match_quick/local_files/grew_match_dream/.git ]; then
-  git clone https://github.com/grew-nlp/grew_match_dream.git \
-      grew_match_quick/local_files/grew_match_dream
-  git -C grew_match_quick/local_files/grew_match_dream \
-      apply "$PWD/etc/grew_match_dream.patch"
-  git -C grew_match_quick/local_files/grew_match_dream \
-      -c user.name="ltdb setup-grew-match.sh" -c user.email="ltdb@localhost" \
-      commit -qam "apply ltdb local patches (etc/grew_match_dream.patch)"
+# The backend needs changes that are not upstream (url/code passthrough
+# for dependency-rendered results, LTDB_BASE_URL expansion, pred as the
+# node label — see doc/grew-match.md), so clone it before
+# grew_match_quick.py does and apply them.  A backend binary built from
+# another commit is stale, so note when the checkout moved and rebuild
+# below.  (Do not delete the old binary instead: dune does not notice a
+# target removed from _build by hand and then builds nothing.)
+gmd=grew_match_quick/local_files/grew_match_dream
+gmd_before=$(git -C "$gmd" rev-parse -q --verify HEAD 2>/dev/null || true)
+pinned_checkout "$gmd" \
+    https://github.com/grew-nlp/grew_match_dream.git "$GMD_COMMIT" \
+    "$PWD/etc/grew_match_dream.patch"
+gmd_moved=""
+if [ "$gmd_before" != "$(git -C "$gmd" rev-parse HEAD)" ]; then
+  gmd_moved=1
 fi
 
 # build the backend if it has not been built yet (grew_match_quick.py
 # rebuilds it on every server start, so an existing binary is enough)
-if [ ! -x grew_match_quick/local_files/grew_match_dream/_build/default/src/main.exe ]; then
+if [ -n "$gmd_moved" ] || [ ! -x "$gmd/_build/default/src/main.exe" ]; then
   echo "Building the grew_match_dream backend"
-  if ! (cd grew_match_quick/local_files/grew_match_dream && dune build); then
+  if ! (cd "$gmd" && dune build); then
     echo "Building grew_match_dream failed." >&2
     echo "If the errors mention a different version of OCaml, the opam" >&2
     echo "switch is stale: see 'Stale opam switch' in doc/grew-match.md" >&2

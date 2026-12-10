@@ -53,13 +53,16 @@ unset _ltdb_opam
 # only get a warning: that may be a deliberate setup.
 ltdb_check_opam_tools() {
   local dune_path grew_path tool path switch_name
-  local install="opam install dune dream dep2pictlib grew"
+  # the version constraints are explained under "Install grew" in
+  # doc/grew-match.md; keep the two in step
+  local packages="dune dream dep2pictlib 'grew>=1.21' 'grewlib>=1.21' 'conll!=1.20.0'"
+  local install="opam install $packages"
   dune_path=$(command -v dune 2>/dev/null || true)
   grew_path=$(command -v grew 2>/dev/null || true)
 
   if [ -n "$_ltdb_switch_bin" ]; then
     switch_name=$(basename "$(dirname "$_ltdb_switch_bin")")
-    install="opam install --switch=$switch_name dune dream dep2pictlib grew"
+    install="opam install --switch=$switch_name $packages"
     for tool in dune grew; do
       if [ "$tool" = dune ]; then path=$dune_path; else path=$grew_path; fi
       if [ "$path" != "$_ltdb_switch_bin/$tool" ]; then
