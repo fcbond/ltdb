@@ -236,7 +236,7 @@ packages below need, then create a switch for this work:
 sudo apt install opam   # or see https://opam.ocaml.org/doc/Install.html
 sudo apt install libcairo2-dev libev-dev libgmp-dev libssl-dev pkg-config
 opam init -a --bare
-opam switch create grammary 5.2.0
+opam switch create grammary 5.5.2
 eval $(opam env --switch=grammary --set-switch)
 ```
 
@@ -251,8 +251,25 @@ Then install grew (dune comes with it) and its grew-match dependencies:
 ```bash
 opam remote add grew "https://opam.grew.fr"
 opam update
-opam install dune dream dep2pictlib grew
+opam install dune dream dep2pictlib 'grew>=1.21' 'grewlib>=1.21' 'conll!=1.20.0'
 ```
+
+The version constraints are there because a plain `opam install grew`
+does not reliably give a working set:
+
+- `conll 1.20.0` uses `String.drop_first`, which only exists from
+  OCaml 5.5, but does not declare that, so on an older compiler opam
+  selects it and the build fails with `Unbound value
+  "String.drop_first"`. (`conll 1.20.1` and later declare `ocaml >=
+  5.5.0`.)
+- without a lower bound, opam may settle on a much older `grewlib`
+  (1.12.1 on OCaml 5.5), whose build fails with `Library
+  "ANSITerminal" not found`.
+
+The same line works in an existing switch on OCaml 5.2, where it
+selects `conll 1.19.8` with `grew 1.21.0`; `grew 1.22.0` and later
+need OCaml 5.5. Both combinations (OCaml 5.5.2 with grew 1.22.0, and
+OCaml 5.2.0 with grew 1.21.0) were checked end to end in December 2026.
 
 `run.sh` and `scripts/setup-grew-match.sh` find opam on PATH (or at
 `~/.local/bin/opam`) through `scripts/opam-env.sh`, so no further
@@ -419,21 +436,18 @@ grew grep -request q.req -i OUT/<corpus> > matches.json
 
 ## 6. Backend patches
 
-The grew_match_dream backend on GitHub lags behind the grew_match
-frontend and needs the patches in `etc/grew_match_dream.patch`
-(applied to `src/gmd_utils.ml`, then `dune build` and restart;
-`run.sh --grew-match` clones and patches it automatically):
+The grew_match_dream backend needs the changes in
+`etc/grew_match_dream.patch` (applied to `src/gmd_utils.ml` and
+`src/gmd_main.ml`, then `dune build` and restart;
+`scripts/setup-grew-match.sh` clones and patches it automatically):
 
-- `save_dep`/`save_dot` must encode each item's `meta` as a list of
-  `{"key": ..., "value": ..., "sub": {}}` objects, not a plain map —
-  otherwise the frontend's result list silently fails to render
-  (a `meta.find is not a function` error in the browser console);
 - `save_dep` must pass the `url` and `code` metas through (only
   `save_dot` does), or the link button never appears for
   dependency-rendered corpora;
 - relative `url` metas are expanded with `$LTDB_BASE_URL` at serve
   time (see section 1);
-- `save_dep` must call `Graph.to_dep` with `~main_feat:"pred"`, so
+- the search results must call `Graph.to_dep` with
+  `~main_feat:"pred"`, so
   DMRS nodes are drawn labelled with their `pred` feature rather than
   grewlib's hardcoded default priority (`form`, then `lemma`, then
   `gpred`, ...). Without this, a node with both `lemma` and `pred` set
@@ -443,7 +457,58 @@ frontend and needs the patches in `etc/grew_match_dream.patch`
   feature is shown as the node's name; it does not add or hide data, so
   `lemma`/`pos`/`sense` stay searchable either way.
 
-The first three are worth filing upstream at
+(An earlier version of the patch also encoded each item's `meta` as a
+list of `{"key": ..., "value": ..., "sub": {}}` objects. Upstream does
+that itself since March 2026, in `layered_meta`, so that part is gone.)
+
+### Updating the pinned commits
+
+`scripts/setup-grew-match.sh` checks out grew_match_quick, the
+frontend and the backend at fixed upstream commits (`GMQ_COMMIT`,
+`GM_COMMIT`, `GMD_COMMIT` at the top of the script), and the two patch
+files are diffs against exactly those commits. Without the pins a
+fresh install takes whatever upstream has that day, and the patches
+stop applying as soon as upstream touches the same lines (which is
+what happened between February and December 2026).
+
+The frontend and backend checkouts are left on a detached HEAD on
+purpose. `grew_match_quick.py` runs `git pull` in both on every start;
+on a branch that would merge new upstream commits into the patched
+tree, while on a detached HEAD git refuses (the "You are not currently
+on a branch" lines in `grew_match_quick/local_files/gmq.log` are
+this, and are harmless).
+
+To move to a newer upstream:
+
+1. in a scratch clone of the upstream repository (not the one under
+   `grew_match_quick/`, which the setup script manages), check out the
+   new commit and re-apply the changes (`git apply --reject` shows
+   which hunks still fit); for the backend, check that it compiles
+   with `dune build`;
+2. write the result into LTDB with
+   `git diff > etc/grew_match_dream.patch` (or `etc/grew_match.patch`)
+   and set the matching commit at the top of the script;
+3. only then run `./run.sh --grew-match`: the setup script moves the
+   managed checkouts to the new pin and patch, so this tests what a
+   fresh install will get.
+
+An existing install is brought up to date the next time the script
+runs, when either a pin or a patch file has changed (the patch commit
+records the patch file's checksum): uncommitted changes in the
+checkout are stashed, the pinned commit is checked out, the patch is
+applied and the backend rebuilt. The old HEAD is kept under
+`refs/ltdb-backup/` in that checkout, so a commit made there by hand
+is not lost. If the move fails (the pin cannot be checked out, or the
+patch does not apply), the checkout is put back as it was, stashed
+edits included.
+
+The grew_match_quick wrapper has no patch file. A checkout that is at
+`GMQ_COMMIT` is left as it is, including local edits such as the
+`/reload` change mentioned in section 3. When `GMQ_COMMIT` moves, such
+edits are stashed with the rest; bring them back with
+`git -C grew_match_quick stash pop`.
+
+The first two are worth filing upstream at
 <https://github.com/grew-nlp/grew_match_dream>.
 
 Corpus ids match the `.db` stem exactly (e.g. `ERG_2025_trees`), not
