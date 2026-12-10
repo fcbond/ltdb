@@ -25,10 +25,9 @@ cd "$(dirname "$0")/.."
 
 # grew and dune live in the opam switch, which may not be on PATH
 source scripts/opam-env.sh
-if ! command -v dune >/dev/null 2>&1 || ! command -v grew >/dev/null 2>&1; then
-  echo "grew/dune not found; install them with opam (see doc/grew-match.md)" >&2
-  exit 1
-fi
+# both must be there, and from the same switch (the function says what
+# is wrong and how to fix it)
+ltdb_check_opam_tools || exit 1
 
 if [ ! -f grew_match_quick/grew_match_quick.py ]; then
   git clone https://github.com/grew-nlp/grew_match_quick

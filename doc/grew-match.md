@@ -266,6 +266,13 @@ setup is needed. That script picks the switch as follows:
 
 "grew/dune not found" means this step has not been done yet.
 
+"dune (or grew) is not installed in the opam switch 'grammary'" means
+the switch exists but the `opam install` above did not finish in it.
+The setup stops there, because a tool or library picked up from another
+switch or from the system OCaml only fails later, with the errors under
+"Stale opam switch". Run the `opam install` line the message gives
+(it names the switch) and read its output for the package that failed.
+
 ### Stale opam switch
 
 If building the backend fails with errors like
