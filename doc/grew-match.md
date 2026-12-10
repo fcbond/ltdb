@@ -480,13 +480,17 @@ this, and are harmless).
 
 To move to a newer upstream:
 
-1. in a scratch clone of the repository, check out the new commit and
-   re-apply the changes (`git apply --reject` shows which hunks still
-   fit);
-2. build the backend (`dune build`) and try it with
-   `./run.sh --grew-match`;
-3. write the result back with `git diff > etc/grew_match_dream.patch`
-   (or `etc/grew_match.patch`) and set the commit in the script.
+1. in a scratch clone of the upstream repository (not the one under
+   `grew_match_quick/`, which the setup script manages), check out the
+   new commit and re-apply the changes (`git apply --reject` shows
+   which hunks still fit); for the backend, check that it compiles
+   with `dune build`;
+2. write the result into LTDB with
+   `git diff > etc/grew_match_dream.patch` (or `etc/grew_match.patch`)
+   and set the matching commit at the top of the script;
+3. only then run `./run.sh --grew-match`: the setup script moves the
+   managed checkouts to the new pin and patch, so this tests what a
+   fresh install will get.
 
 An existing install is brought up to date the next time the script
 runs, when either a pin or a patch file has changed (the patch commit

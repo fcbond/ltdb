@@ -67,9 +67,12 @@ pinned_checkout() {
   else
     base=$(git -C "$dir" rev-parse -q --verify HEAD)
   fi
-  if [ "$base" = "$commit" ] && [ "$applied_sum" = "$patch_sum" ] \
-      && ! git -C "$dir" symbolic-ref -q HEAD >/dev/null; then
-    return 0
+  if [ "$base" = "$commit" ] && [ "$applied_sum" = "$patch_sum" ]; then
+    # a patched checkout must also be detached (see above); an
+    # unpatched one is fine on a branch, since nothing pulls there
+    if [ -z "$patch" ] || ! git -C "$dir" symbolic-ref -q HEAD >/dev/null; then
+      return 0
+    fi
   fi
   if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
     echo "Stashing uncommitted changes in $dir (see: git -C $dir stash list)"
@@ -91,25 +94,18 @@ pinned_checkout() {
   fi
 }
 
-# grew_match_quick itself is only pinned when first cloned: nothing
-# updates it afterwards, and an existing checkout may carry local edits
-if [ ! -f grew_match_quick/grew_match_quick.py ]; then
-  pinned_checkout grew_match_quick \
-      https://github.com/grew-nlp/grew_match_quick "$GMQ_COMMIT"
-fi
-# Clone the frontend ourselves: if only local_files/grew_match/instances
-# is pre-created (the workaround grew_match_quick needs), the script
-# mistakes the stub for a checkout and never fetches the frontend. We
-# apply small branding/UX patches on top (DELPH-IN Grammary links in
-# the corpus dropdown and navbar — see doc/grew-match.md).
-pinned_checkout grew_match_quick/local_files/grew_match \
-    https://github.com/grew-nlp/grew_match.git "$GM_COMMIT" \
-    "$PWD/etc/grew_match.patch"
-mkdir -p grew_match_quick/local_files/grew_match/instances
-# serve the LTDB query snippets from the frontend (run.sh points
-# config.json's snippets_url here after each start)
-ln -sfn ../../../etc/grew_snippets \
-    grew_match_quick/local_files/grew_match/snippets
+# grew_match_quick itself: nothing pulls in this checkout, so one that
+# is at the pin is left exactly as it is, on a branch or with local
+# edits; only a checkout at another commit is moved (edits stashed).
+pinned_checkout grew_match_quick \
+    https://github.com/grew-nlp/grew_match_quick "$GMQ_COMMIT"
+
+# The backend comes before the frontend: when this script upgrades an
+# install whose servers are still running (run.sh only stops them after
+# setup succeeds), the frontend is served straight from its checkout.
+# Moving it last means a failed backend build leaves the old frontend
+# in place, still matching the old backend that is running.
+#
 # The backend needs changes that are not upstream (url/code passthrough
 # for dependency-rendered results, LTDB_BASE_URL expansion, pred as the
 # node label — see doc/grew-match.md), so clone it before
@@ -134,6 +130,20 @@ if ! (cd "$gmd" && dune build); then
   echo "switch is stale: see 'Stale opam switch' in doc/grew-match.md" >&2
   exit 1
 fi
+
+# Clone the frontend ourselves: if only local_files/grew_match/instances
+# is pre-created (the workaround grew_match_quick needs), the script
+# mistakes the stub for a checkout and never fetches the frontend. We
+# apply small branding/UX patches on top (DELPH-IN Grammary links in
+# the corpus dropdown and navbar — see doc/grew-match.md).
+pinned_checkout grew_match_quick/local_files/grew_match \
+    https://github.com/grew-nlp/grew_match.git "$GM_COMMIT" \
+    "$PWD/etc/grew_match.patch"
+mkdir -p grew_match_quick/local_files/grew_match/instances
+# serve the LTDB query snippets from the frontend (run.sh points
+# config.json's snippets_url here after each start)
+ln -sfn ../../../etc/grew_snippets \
+    grew_match_quick/local_files/grew_match/snippets
 
 if [ -n "$corpora" ]; then
   if [ ! -f "$corpora" ]; then
