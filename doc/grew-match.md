@@ -488,9 +488,11 @@ To move to a newer upstream:
 3. write the result back with `git diff > etc/grew_match_dream.patch`
    (or `etc/grew_match.patch`) and set the commit in the script.
 
-An existing install is moved to the new pin the next time the script
-runs: uncommitted changes in the checkout are stashed, the pinned
-commit is checked out, the patch is applied and the backend rebuilt.
+An existing install is brought up to date the next time the script
+runs, when either a pin or a patch file has changed (the patch commit
+records the patch file's checksum): uncommitted changes in the
+checkout are stashed, the pinned commit is checked out, the patch is
+applied and the backend rebuilt.
 
 The first two are worth filing upstream at
 <https://github.com/grew-nlp/grew_match_dream>.

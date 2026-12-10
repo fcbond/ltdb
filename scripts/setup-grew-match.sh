@@ -46,23 +46,28 @@ GMD_COMMIT=69a2256045856b0d3af9c3213f7ab940d84dcad9
 # commits into our patched tree (or stop half-way on a conflict).  On a
 # detached HEAD the pull is refused and the pinned tree stays as it is.
 #
-# A checkout already at COMMIT (plus the patch commit) is left alone;
-# one at another commit, e.g. from an older version of this script, is
-# moved to the pin.  Uncommitted changes in it (grew_match_quick.py
+# A checkout already at COMMIT with this exact PATCH on top is left
+# alone (the patch commit's message records the patch file's checksum,
+# so an edited patch is noticed even when the pin has not moved).  Any
+# other checkout, e.g. from an older version of this script, is moved
+# to the pin.  Uncommitted changes in it (grew_match_quick.py
 # rewrites the backend's config.json on every start) are put aside with
 # `git stash`, not discarded.
 pinned_checkout() {
   local dir=$1 url=$2 commit=$3 patch=${4:-}
-  local base
+  local base patch_sum="" applied_sum=""
   if [ ! -d "$dir/.git" ]; then
     git clone "$url" "$dir"
   fi
   if [ -n "$patch" ]; then
     base=$(git -C "$dir" rev-parse -q --verify 'HEAD^' 2>/dev/null || true)
+    patch_sum=$(sha256sum "$patch" | cut -d' ' -f1)
+    applied_sum=$(git -C "$dir" log -1 --format=%B 2>/dev/null \
+        | sed -n 's/^patch-sha256: //p')
   else
     base=$(git -C "$dir" rev-parse -q --verify HEAD)
   fi
-  if [ "$base" = "$commit" ] \
+  if [ "$base" = "$commit" ] && [ "$applied_sum" = "$patch_sum" ] \
       && ! git -C "$dir" symbolic-ref -q HEAD >/dev/null; then
     return 0
   fi
@@ -81,7 +86,8 @@ pinned_checkout() {
     git -C "$dir" apply "$patch"
     git -C "$dir" \
         -c user.name="ltdb setup-grew-match.sh" -c user.email="ltdb@localhost" \
-        commit -qam "apply ltdb local patches (etc/$(basename "$patch"))"
+        commit -qa -m "apply ltdb local patches (etc/$(basename "$patch"))" \
+        -m "patch-sha256: $patch_sum"
   fi
 }
 
@@ -107,30 +113,26 @@ ln -sfn ../../../etc/grew_snippets \
 # The backend needs changes that are not upstream (url/code passthrough
 # for dependency-rendered results, LTDB_BASE_URL expansion, pred as the
 # node label — see doc/grew-match.md), so clone it before
-# grew_match_quick.py does and apply them.  A backend binary built from
-# another commit is stale, so note when the checkout moved and rebuild
-# below.  (Do not delete the old binary instead: dune does not notice a
-# target removed from _build by hand and then builds nothing.)
+# grew_match_quick.py does and apply them.
 gmd=grew_match_quick/local_files/grew_match_dream
-gmd_before=$(git -C "$gmd" rev-parse -q --verify HEAD 2>/dev/null || true)
 pinned_checkout "$gmd" \
     https://github.com/grew-nlp/grew_match_dream.git "$GMD_COMMIT" \
     "$PWD/etc/grew_match_dream.patch"
-gmd_moved=""
-if [ "$gmd_before" != "$(git -C "$gmd" rev-parse HEAD)" ]; then
-  gmd_moved=1
-fi
 
-# build the backend if it has not been built yet (grew_match_quick.py
-# rebuilds it on every server start, so an existing binary is enough)
-if [ -n "$gmd_moved" ] || [ ! -x "$gmd/_build/default/src/main.exe" ]; then
+# Build the backend.  This runs every time: dune only rebuilds what
+# changed, so it costs about a second when the binary is current, and
+# it means a binary left over from another commit (after a pin or patch
+# change, or a run interrupted before the build) is never served.
+# (Do not delete an old binary to force a rebuild: dune does not notice
+# a target removed from _build by hand and then builds nothing.)
+if [ ! -x "$gmd/_build/default/src/main.exe" ]; then
   echo "Building the grew_match_dream backend"
-  if ! (cd "$gmd" && dune build); then
-    echo "Building grew_match_dream failed." >&2
-    echo "If the errors mention a different version of OCaml, the opam" >&2
-    echo "switch is stale: see 'Stale opam switch' in doc/grew-match.md" >&2
-    exit 1
-  fi
+fi
+if ! (cd "$gmd" && dune build); then
+  echo "Building grew_match_dream failed." >&2
+  echo "If the errors mention a different version of OCaml, the opam" >&2
+  echo "switch is stale: see 'Stale opam switch' in doc/grew-match.md" >&2
+  exit 1
 fi
 
 if [ -n "$corpora" ]; then
