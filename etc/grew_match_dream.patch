@@ -1,8 +1,8 @@
 diff --git a/src/gmd_main.ml b/src/gmd_main.ml
-index a2bab95..aa5e629 100644
+index a2bab95..7a310e7 100644
 --- a/src/gmd_main.ml
 +++ b/src/gmd_main.ml
-@@ -433,7 +433,12 @@ let more_results param =
+@@ -433,9 +433,18 @@ let more_results param =
                    | (true, Some url, None) -> Some (sprintf "%s" url)
                    | _ -> None in
                  let filter = Draw_config.filter session.Session.draw_config in
@@ -14,9 +14,16 @@ index a2bab95..aa5e629 100644
 +                   of the pred value grew-match is meant to show as the node name *)
 +                let dep = Graph.to_dep ~filter ~pid:session.Session.draw_config.pid ~main_feat:"pred" ~deco ~config graph in
                  let rtl = is_rtl corpus_desc graph in
-                 save_dep uuid ?audio_info rtl filename list_item sent_with_context meta_list dep
+-                save_dep uuid ?audio_info rtl filename list_item sent_with_context meta_list dep
++                (* pass the url and code metas through, as save_dot does; looked up
++                   on the graph so that layered keys ("x>url") are found too *)
++                let code = Graph.get_meta_opt "code" graph in
++                let url = Graph.get_meta_opt "url" graph in
++                save_dep uuid ?audio_info ?code ?url rtl filename list_item sent_with_context meta_list dep
                | Some depth ->
-@@ -639,6 +644,19 @@ let get_corpora_desc_upload (param : Yojson.Basic.t) : Yojson.Basic.t =
+                   let subgraph =
+                     if depth = -1
+@@ -639,6 +648,19 @@ let get_corpora_desc_upload (param : Yojson.Basic.t) : Yojson.Basic.t =
      `Assoc [("id", `String corpus); ("error", `String "No description found")]
  
  (* ============================================================================================================================ *)
@@ -36,7 +43,7 @@ index a2bab95..aa5e629 100644
  let get_corpora_desc param =
    let open Yojson.Basic.Util in
    let groups = param |> member "instance_desc" |> to_list in
-@@ -651,7 +669,7 @@ let get_corpora_desc param =
+@@ -651,7 +673,7 @@ let get_corpora_desc param =
          (fun corpus_id ->
            begin
              match String_map.find_opt corpus_id !Global.corpora_map with
@@ -46,14 +53,14 @@ index a2bab95..aa5e629 100644
            end
          ) corpora_list in
 diff --git a/src/gmd_utils.ml b/src/gmd_utils.ml
-index a22957c..02957cd 100644
+index a22957c..d5f20bf 100644
 --- a/src/gmd_utils.ml
 +++ b/src/gmd_utils.ml
-@@ -286,6 +286,16 @@ let layered_meta meta =
-       ) meta
+@@ -287,7 +287,17 @@ let layered_meta meta =
      )
  
-+(* ============================================================================================================================ *)
+ (* ============================================================================================================================ *)
+-let save_dep uuid ?audio_info rtl base sent_id sentence meta dep =
 +(* relative url metas (starting with "/") get the LTDB base URL from the
 +   environment, so corpora need not be re-exported when the address changes *)
 +let ltdb_base_url = CCOption.get_or ~default:"" (Sys.getenv_opt "LTDB_BASE_URL")
@@ -63,15 +70,17 @@ index a22957c..02957cd 100644
 +  then ltdb_base_url ^ s
 +  else s
 +
- (* ============================================================================================================================ *)
- let save_dep uuid ?audio_info rtl base sent_id sentence meta dep =
++(* ============================================================================================================================ *)
++let save_dep uuid ?audio_info ?code ?url rtl base sent_id sentence meta dep =
    try 
+     let folder = datadir uuid in
+     let basename = sprintf "%s.svg" base in
 @@ -299,6 +309,8 @@ let save_dep uuid ?audio_info rtl base sent_id sentence meta dep =
          Some ("sent_id", `String sent_id);
          Some ("sentence", `String sentence);
          Some ("meta", layered_meta meta);
-+        Some ("code", match List.assoc_opt "code" meta with Some s -> `String s | None -> `Null);
-+        Some ("url", match List.assoc_opt "url" meta with Some s -> `String (expand_url s) | None -> `Null);
++        Some ("code", match code with Some s -> `String s | None -> `Null);
++        Some ("url", match url with Some s -> `String (expand_url s) | None -> `Null);
          CCOption.map (fun v -> ("shift", `Float v)) shift;
          CCOption.map (fun s -> ("audio", `String s)) audio_info;
        ]) in 

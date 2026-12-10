@@ -498,6 +498,12 @@ records the patch file's checksum): uncommitted changes in the
 checkout are stashed, the pinned commit is checked out, the patch is
 applied and the backend rebuilt.
 
+The grew_match_quick wrapper has no patch file. A checkout that is at
+`GMQ_COMMIT` is left as it is, including local edits such as the
+`/reload` change mentioned in section 3. When `GMQ_COMMIT` moves, such
+edits are stashed with the rest; bring them back with
+`git -C grew_match_quick stash pop`.
+
 The first two are worth filing upstream at
 <https://github.com/grew-nlp/grew_match_dream>.
 

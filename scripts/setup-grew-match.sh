@@ -100,12 +100,6 @@ pinned_checkout() {
 pinned_checkout grew_match_quick \
     https://github.com/grew-nlp/grew_match_quick "$GMQ_COMMIT"
 
-# The backend comes before the frontend: when this script upgrades an
-# install whose servers are still running (run.sh only stops them after
-# setup succeeds), the frontend is served straight from its checkout.
-# Moving it last means a failed backend build leaves the old frontend
-# in place, still matching the old backend that is running.
-#
 # The backend needs changes that are not upstream (url/code passthrough
 # for dependency-rendered results, LTDB_BASE_URL expansion, pred as the
 # node label — see doc/grew-match.md), so clone it before
@@ -131,6 +125,26 @@ if ! (cd "$gmd" && dune build); then
   exit 1
 fi
 
+if [ -n "$corpora" ]; then
+  if [ ! -f "$corpora" ]; then
+    echo "No such corpora description: $corpora" >&2
+    exit 1
+  fi
+  # install the corpusbank exactly as grew_match_quick.py would write it,
+  # so a later run.sh --grew-match start finds everything compiled
+  mkdir -p grew_match_quick/local_files/corpusbank
+  cp "$corpora" grew_match_quick/local_files/corpusbank/gmq_corpora.json
+  echo "Compiling corpora from ${corpora} (no-op when up to date)"
+  grew compile -CORPUSBANK grew_match_quick/local_files/corpusbank
+fi
+
+# The frontend comes last, after the backend build and the corpus
+# compilation: when this script upgrades an install whose servers are
+# still running (run.sh only stops them after setup succeeds), the
+# frontend is served straight from its checkout.  Moving it last means
+# a failure above leaves the old frontend in place, still matching the
+# old backend that is running.
+#
 # Clone the frontend ourselves: if only local_files/grew_match/instances
 # is pre-created (the workaround grew_match_quick needs), the script
 # mistakes the stub for a checkout and never fetches the frontend. We
@@ -144,16 +158,3 @@ mkdir -p grew_match_quick/local_files/grew_match/instances
 # config.json's snippets_url here after each start)
 ln -sfn ../../../etc/grew_snippets \
     grew_match_quick/local_files/grew_match/snippets
-
-if [ -n "$corpora" ]; then
-  if [ ! -f "$corpora" ]; then
-    echo "No such corpora description: $corpora" >&2
-    exit 1
-  fi
-  # install the corpusbank exactly as grew_match_quick.py would write it,
-  # so a later run.sh --grew-match start finds everything compiled
-  mkdir -p grew_match_quick/local_files/corpusbank
-  cp "$corpora" grew_match_quick/local_files/corpusbank/gmq_corpora.json
-  echo "Compiling corpora from ${corpora} (no-op when up to date)"
-  grew compile -CORPUSBANK grew_match_quick/local_files/corpusbank
-fi
