@@ -55,9 +55,16 @@ GMD_COMMIT=69a2256045856b0d3af9c3213f7ab940d84dcad9
 # `git stash`, not discarded.
 pinned_checkout() {
   local dir=$1 url=$2 commit=$3 patch=${4:-}
-  local base patch_sum="" applied_sum=""
+  local base previous patch_sum="" applied_sum=""
   if [ ! -d "$dir/.git" ]; then
     git clone "$url" "$dir"
+  fi
+  # a checkout made before grew-match moved to GitHub still points at
+  # the old Inria server: the pin cannot be fetched from there, and
+  # grew_match_quick.py deletes a frontend whose remote mentions inria
+  if [ "$(git -C "$dir" remote get-url origin 2>/dev/null)" != "$url" ]; then
+    git -C "$dir" remote set-url origin "$url" 2>/dev/null \
+        || git -C "$dir" remote add origin "$url"
   fi
   if [ -n "$patch" ]; then
     base=$(git -C "$dir" rev-parse -q --verify 'HEAD^' 2>/dev/null || true)
@@ -84,9 +91,18 @@ pinned_checkout() {
     git -C "$dir" fetch -q origin
   fi
   echo "Pinning $dir to ${commit:0:7}"
+  previous=$(git -C "$dir" rev-parse -q --verify HEAD)
   git -C "$dir" checkout -q --detach "$commit"
   if [ -n "$patch" ]; then
-    git -C "$dir" apply "$patch"
+    # a patch that does not apply must not leave the bare upstream tree
+    # behind (the frontend may be being served from this checkout): go
+    # back to where the checkout was
+    if ! git -C "$dir" apply "$patch"; then
+      echo "$patch does not apply to ${commit:0:7};" \
+           "leaving $dir at ${previous:0:7}" >&2
+      git -C "$dir" checkout -q --force --detach "$previous"
+      return 1
+    fi
     git -C "$dir" \
         -c user.name="ltdb setup-grew-match.sh" -c user.email="ltdb@localhost" \
         commit -qa -m "apply ltdb local patches (etc/$(basename "$patch"))" \
